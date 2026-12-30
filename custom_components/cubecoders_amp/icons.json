@@ -1,5 +1,13 @@
 {
+  "services": {
+    "send_console_message": { "service": "mdi:console-line" }
+  },
   "entity": {
+    "button": {
+      "start": { "default": "mdi:play" },
+      "stop": { "default": "mdi:stop" },
+      "update": { "default": "mdi:update" }
+    },
     "sensor": {
       "cpu": { "default": "mdi:cpu-64-bit" },
       "max_players": { "default": "mdi:account-multiple-plus" },

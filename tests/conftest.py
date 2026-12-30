@@ -44,6 +44,11 @@ class MockAmp:
         self.logouts = 0
         self.redirect = None
         self.list_error = None
+        self.commands = []
+        self.refuse = None
+        self.remote_instances = []
+        self.boot_failures = 0
+        self.autostart = False
 
     async def handle(self, request):
         assert request.headers["Accept"] == "application/json"
@@ -55,6 +60,10 @@ class MockAmp:
             target, parts = parts[3], parts[4:]
         method = parts[-1]
         body = await request.json()
+        if self.boot_failures and target != "ads" and target == OFF:
+            self.boot_failures -= 1
+            return web.json_response({
+                "Title": "Instance Unavailable", "Message": "not available at this time"})
         if method == "Login":
             self.logins.append(target)
             if body["password"] != self.password or target == NOPERM:
@@ -62,6 +71,10 @@ class MockAmp:
             session = f"{target}-{len(self.logins)}"
             self.sessions[session] = target
             return web.json_response({"success": True, "result": 10, "sessionID": session})
+        is_action = method in ("Start", "Restart", "UpdateApplication", "StartInstance")
+        if self.sessions.get(body.get("SESSIONID")) != target and is_action:
+            return web.json_response({
+                "Status": False, "Reason": "This requires the Session.Exists permission."})
         if self.sessions.get(body.get("SESSIONID")) != target:
             return web.json_response({
                 "Title": "Unauthorized Access",
@@ -74,7 +87,21 @@ class MockAmp:
         if method == "GetInstances":
             if self.list_error:
                 return web.json_response(self.list_error)
-            return web.json_response([{"Id": 1, "AvailableInstances": self.instances}])
+            return web.json_response([
+                {"Id": 1, "IsRemote": False, "AvailableInstances": self.instances},
+                {"Id": 2, "IsRemote": True, "AvailableInstances": self.remote_instances},
+            ])
+        if is_action or method in ("Stop", "SendConsoleMessage"):
+            if self.refuse:
+                return web.json_response({"Status": False, "Reason": self.refuse})
+            params = {k: v for k, v in body.items() if k != "SESSIONID"}
+            self.commands.append((target, method, params))
+            if method == "StartInstance":
+                for item in self.instances + self.remote_instances:
+                    if item["InstanceName"] == params["InstanceName"]:
+                        item["Running"] = True
+                self.status["State"] = 10 if self.autostart else 0
+            return web.json_response({"Status": True} if is_action else None)
         if method == "GetStatus":
             if target == "ads":
                 return web.json_response({

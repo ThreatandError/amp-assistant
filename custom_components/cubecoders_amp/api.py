@@ -20,6 +20,11 @@ import aiohttp
 _LOGGER = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
+# Commands can take AMP longer to answer than reading data.
+COMMAND_TIMEOUT = aiohttp.ClientTimeout(total=30)
+# How long a stopped instance gets to come up before its server is started.
+INSTANCE_START_SECONDS = 60
+INSTANCE_START_POLL_SECONDS = 2
 MAX_PARALLEL_INSTANCES = 4
 # How long to wait before retrying an instance that refused our login.
 LOGIN_RETRY_SECONDS = 15 * 60
@@ -98,6 +103,12 @@ class AmpInstance:
     version: str | None
     running: bool
     status: AmpStatus
+    # AMP addresses instances by this name when starting them. It is only unique
+    # within the controller that hosts the instance.
+    instance_name: str = ""
+    is_remote: bool = False
+    # The controller hosting the instance, when that is a remote one.
+    remote_host_id: str | None = None
     player_names: list[str] | None = None
 
 
@@ -176,6 +187,7 @@ def _parse_instance(raw: dict[str, Any]) -> AmpInstance:
         version=version if isinstance(version, str) else None,
         running=running,
         status=status,
+        instance_name=raw.get("InstanceName") or "",
     )
 
 
@@ -191,13 +203,18 @@ class _Endpoint:
         self._password = password
         self._session_id: str | None = None
 
-    async def _post(self, method: str, params: dict[str, Any]) -> Any:
+    async def _post(
+        self,
+        method: str,
+        params: dict[str, Any],
+        request_timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT,
+    ) -> Any:
         try:
             async with self._http.post(
                 f"{self._api_url}/{method}",
                 json=params,
                 headers={"Accept": "application/json"},
-                timeout=REQUEST_TIMEOUT,
+                timeout=request_timeout,
                 # Never forward credentials to wherever a redirect points.
                 allow_redirects=False,
             ) as response:
@@ -211,7 +228,9 @@ class _Endpoint:
                 result = await response.json(content_type=None)
         except aiohttp.ClientConnectorCertificateError as err:
             raise AmpCertificateError(str(err)) from err
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        except TimeoutError as err:
+            raise AmpConnectionError(f"{method}: AMP did not answer in time") from err
+        except (aiohttp.ClientError, ValueError) as err:
             raise AmpConnectionError(f"{method}: {err!r}") from err
 
         # AMP reports errors in the body of an HTTP 200.
@@ -222,6 +241,12 @@ class _Endpoint:
             if title == "Unauthorized Access":
                 raise AmpPermissionError(message)
             raise AmpError(f"{title}: {message}")
+        # Commands answer with a Status and, when refused, a Reason.
+        if isinstance(result, dict) and result.get("Status") is False:
+            reason = str(result.get("Reason") or "AMP refused without a reason")
+            if "Session.Exists" in reason:
+                raise AmpSessionError(reason)
+            raise AmpError(reason)
         return result
 
     async def login(self) -> None:
@@ -242,15 +267,29 @@ class _Endpoint:
             raise AmpAuthError(result.get("resultReason") or "Login rejected")
         self._session_id = result["sessionID"]
 
-    async def call(self, method: str) -> Any:
-        """Call a method, logging in first or again when needed."""
+    async def call(
+        self, method: str, request_timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT, **params: Any
+    ) -> Any:
+        """Call a method, logging in first or again when needed.
+
+        A call is only repeated when AMP refused it for lack of a session, so a
+        command never runs twice.
+        """
         if self._session_id is not None:
             try:
-                return await self._post(method, {"SESSIONID": self._session_id})
+                return await self._post(
+                    method, {**params, "SESSIONID": self._session_id}, request_timeout
+                )
             except AmpSessionError:
                 _LOGGER.debug("Session expired, logging in again")
         await self.login()
-        return await self._post(method, {"SESSIONID": self._session_id})
+        return await self._post(
+            method, {**params, "SESSIONID": self._session_id}, request_timeout
+        )
+
+    async def command(self, method: str, **params: Any) -> None:
+        """Call a method that does something."""
+        await self.call(method, COMMAND_TIMEOUT, **params)
 
     async def status(self) -> AmpStatus:
         """Fetch the application status."""
@@ -282,22 +321,41 @@ class AmpClient:
         self._password = password
         self._controller = self._endpoint(f"{self._url}/API")
         self._instances: dict[str, _Endpoint] = {}
+        self._remote_hosts: dict[str, _Endpoint] = {}
         self._retry_login_at: dict[str, float] = {}
 
     def _endpoint(self, api_url: str) -> _Endpoint:
         return _Endpoint(self._http, api_url, self._username, self._password)
+
+    def _proxied(self, cache: dict[str, _Endpoint], instance_id: str) -> _Endpoint:
+        """Return the endpoint of an instance, reached through the controller."""
+        if instance_id not in cache:
+            cache[instance_id] = self._endpoint(
+                f"{self._url}/API/ADSModule/Servers/{instance_id}/API"
+            )
+        return cache[instance_id]
 
     async def list_instances(self) -> dict[str, AmpInstance]:
         """List the managed instances, leaving out the controllers."""
         targets = await self._controller.call("ADSModule/GetInstances")
         if not isinstance(targets, list):
             raise AmpError("Unexpected answer to GetInstances")
-        return {
-            raw["InstanceID"]: _parse_instance(raw)
-            for target in targets
-            for raw in target.get("AvailableInstances") or []
-            if raw.get("Module") != "ADS"
-        }
+        instances = {}
+        for target in targets:
+            available = target.get("AvailableInstances") or []
+            is_remote = bool(target.get("IsRemote"))
+            host_id = next(
+                (raw["InstanceID"] for raw in available if raw.get("Module") == "ADS"),
+                None,
+            )
+            for raw in available:
+                if raw.get("Module") == "ADS":
+                    continue
+                instance = _parse_instance(raw)
+                instance.is_remote = is_remote
+                instance.remote_host_id = host_id if is_remote else None
+                instances[instance.id] = instance
+        return instances
 
     async def fetch(self) -> AmpData:
         """Fetch the state of the controller and all instances."""
@@ -330,11 +388,7 @@ class AmpClient:
         """
         if time.monotonic() < self._retry_login_at.get(instance.id, 0):
             return
-        endpoint = self._instances.get(instance.id)
-        if endpoint is None:
-            endpoint = self._instances[instance.id] = self._endpoint(
-                f"{self._url}/API/ADSModule/Servers/{instance.id}/API"
-            )
+        endpoint = self._proxied(self._instances, instance.id)
         try:
             instance.status = await endpoint.status()
             if instance.status.players:
@@ -357,9 +411,82 @@ class AmpClient:
         except AmpError as err:
             _LOGGER.debug("No details for instance %s: %s", instance.name, err)
 
+    async def start(self, instance: AmpInstance) -> None:
+        """Start the game server, and first its AMP instance if that is off."""
+        endpoint = self._proxied(self._instances, instance.id)
+        if instance.running:
+            await endpoint.command("Core/Start")
+            return
+
+        if not instance.is_remote:
+            host = self._controller
+        elif instance.remote_host_id:
+            # The main controller would look the name up among its own instances.
+            host = self._proxied(self._remote_hosts, instance.remote_host_id)
+        else:
+            raise AmpError("The AMP controller hosting this instance is unknown")
+        await host.command("ADSModule/StartInstance", InstanceName=instance.instance_name)
+
+        status = await self._wait_until_up(endpoint)
+        # AMP may be set to start the server together with the instance.
+        if status.state != "stopped":
+            return
+        try:
+            await endpoint.command("Core/Start")
+        except AmpError:
+            # It may have started by itself just before.
+            if (await endpoint.status()).state in DOWN_STATES:
+                raise
+
+    async def _wait_until_up(self, endpoint: _Endpoint) -> AmpStatus:
+        deadline = time.monotonic() + INSTANCE_START_SECONDS
+        while True:
+            try:
+                return await endpoint.status()
+            except (AmpAuthError, AmpPermissionError):
+                raise
+            except AmpError as err:
+                if time.monotonic() >= deadline:
+                    raise AmpError(
+                        "The AMP instance was started but is not responding yet"
+                    ) from err
+            await asyncio.sleep(INSTANCE_START_POLL_SECONDS)
+
+    async def stop(self, instance: AmpInstance) -> None:
+        """Stop the game server, leaving its AMP instance on."""
+        await self._server_command(instance, "Core/Stop")
+
+    async def restart(self, instance: AmpInstance) -> None:
+        """Restart the game server."""
+        await self._server_command(instance, "Core/Restart")
+
+    async def update(self, instance: AmpInstance) -> None:
+        """Update the game server software."""
+        await self._server_command(instance, "Core/UpdateApplication")
+
+    async def send_console_message(self, instance: AmpInstance, message: str) -> None:
+        """Send one line to the console of the game server."""
+        await self._server_command(
+            instance, "Core/SendConsoleMessage", message=message
+        )
+
+    async def _server_command(
+        self, instance: AmpInstance, method: str, **params: Any
+    ) -> None:
+        if not instance.running:
+            raise AmpError("The AMP instance is offline")
+        endpoint = self._proxied(self._instances, instance.id)
+        await endpoint.command(method, **params)
+
     async def close(self) -> None:
         """Log out everywhere."""
         await asyncio.gather(
             self._controller.logout(),
-            *(endpoint.logout() for endpoint in self._instances.values()),
+            *(
+                endpoint.logout()
+                for endpoint in (
+                    *self._instances.values(),
+                    *self._remote_hosts.values(),
+                )
+            ),
         )

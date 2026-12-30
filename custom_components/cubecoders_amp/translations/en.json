@@ -38,7 +38,22 @@
       "reconfigure_successful": "The connection was updated."
     }
   },
+  "services": {
+    "send_console_message": {
+      "name": "Send console message",
+      "description": "Sends one line of text to the console of a game server, as if typed in AMP. Only administrators can use this.",
+      "fields": {
+        "device_id": { "name": "Servers", "description": "The game servers to send it to." },
+        "message": { "name": "Message", "description": "The text or command. On Minecraft, use \"say Hello\" to talk to players." }
+      }
+    }
+  },
   "entity": {
+    "button": {
+      "start": { "name": "Start" },
+      "stop": { "name": "Stop" },
+      "update": { "name": "Update server" }
+    },
     "sensor": {
       "cpu": { "name": "CPU usage" },
       "max_players": { "name": "Max players", "unit_of_measurement": "players" },

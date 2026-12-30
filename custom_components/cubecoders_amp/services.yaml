@@ -1,0 +1,14 @@
+send_console_message:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          multiple: true
+          filter:
+            integration: cubecoders_amp
+    message:
+      required: true
+      example: say Restarting in 5 minutes
+      selector:
+        text:

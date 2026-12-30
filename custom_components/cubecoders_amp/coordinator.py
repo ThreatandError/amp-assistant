@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import AmpAuthError, AmpClient, AmpData, AmpError
+from .api import AmpAuthError, AmpClient, AmpData, AmpError, AmpInstance
 from .const import DOMAIN, SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,6 +44,23 @@ class AmpCoordinator(DataUpdateCoordinator[AmpData]):
         self.client = client
         # Start times, by instance ID or CONTROLLER.
         self.started_at: dict[str, datetime] = {}
+
+    async def async_command(
+        self,
+        instance: AmpInstance,
+        command: Callable[[AmpInstance], Awaitable[None]],
+    ) -> None:
+        """Run a command on an instance, then refresh its state."""
+        try:
+            await command(instance)
+        except AmpAuthError as err:
+            raise HomeAssistantError(
+                f"{instance.name}: this AMP user may not log in to the instance"
+            ) from err
+        except AmpError as err:
+            raise HomeAssistantError(f"{instance.name}: {err}") from err
+        finally:
+            await self.async_request_refresh()
 
     async def _async_update_data(self) -> AmpData:
         try:
