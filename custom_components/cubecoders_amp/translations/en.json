@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to AMP",
+        "description": "Enter the address of your main AMP panel (the controller, ADS), usually on port 8080. A separate AMP user without two-factor authentication is recommended.",
+        "data": { "url": "URL", "username": "Username", "password": "Password", "verify_ssl": "Verify SSL certificate" },
+        "data_description": {
+          "url": "For example http://192.168.1.10:8080",
+          "verify_ssl": "Turn off only for HTTPS with a self-signed certificate. Has no effect on http:// addresses."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the AMP connection",
+        "data": { "url": "URL", "username": "Username", "password": "Password", "verify_ssl": "Verify SSL certificate" },
+        "data_description": {
+          "url": "For example http://192.168.1.10:8080",
+          "verify_ssl": "Turn off only for HTTPS with a self-signed certificate. Has no effect on http:// addresses."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in to AMP again",
+        "description": "AMP rejected the saved username or password.",
+        "data": { "username": "Username", "password": "Password" }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect. Check the address and port, and that Home Assistant can reach AMP.",
+      "invalid_auth": "AMP rejected the login. Check the username and password. Users with two-factor authentication are not supported.",
+      "invalid_certificate": "The SSL certificate is not trusted. If it is self-signed, turn off certificate verification.",
+      "invalid_url": "This is not a valid http:// or https:// address.",
+      "missing_permission": "The login works, but this AMP user may not view instances.",
+      "not_a_controller": "AMP did not return a list of instances. Use the address of the main AMP panel, not of a single instance."
+    },
+    "abort": {
+      "already_configured": "This AMP server is already set up.",
+      "reauth_successful": "The login was updated.",
+      "reconfigure_successful": "The connection was updated."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "cpu": { "name": "CPU usage" },
+      "max_players": { "name": "Max players", "unit_of_measurement": "players" },
+      "memory": { "name": "Memory usage" },
+      "players": { "name": "Players online", "unit_of_measurement": "players" },
+      "servers_running": { "name": "Servers running", "unit_of_measurement": "servers" },
+      "state": {
+        "name": "State",
+        "state": {
+          "offline": "Offline", "undefined": "Undefined", "stopped": "Stopped", "pre_start": "Preparing to start",
+          "configuring": "Configuring", "starting": "Starting", "ready": "Running", "restarting": "Restarting",
+          "stopping": "Stopping", "preparing_for_sleep": "Preparing for sleep", "sleeping": "Sleeping",
+          "waiting": "Waiting", "installing": "Installing", "updating": "Updating",
+          "awaiting_user_input": "Awaiting user input", "failed": "Failed", "suspended": "Suspended",
+          "maintenance": "Maintenance", "indeterminate": "Indeterminate"
+        }
+      },
+      "total_players": { "name": "Total players online", "unit_of_measurement": "players" },
+      "tps": { "name": "TPS" },
+      "uptime": { "name": "Up since" }
+    }
+  }
+}

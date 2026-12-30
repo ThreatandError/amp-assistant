@@ -1,0 +1,15 @@
+{
+  "entity": {
+    "sensor": {
+      "cpu": { "default": "mdi:cpu-64-bit" },
+      "max_players": { "default": "mdi:account-multiple-plus" },
+      "memory": { "default": "mdi:memory" },
+      "players": { "default": "mdi:account-multiple" },
+      "servers_running": { "default": "mdi:server" },
+      "state": { "default": "mdi:list-status" },
+      "total_players": { "default": "mdi:account-group" },
+      "tps": { "default": "mdi:speedometer" },
+      "uptime": { "default": "mdi:clock-start" }
+    }
+  }
+}
