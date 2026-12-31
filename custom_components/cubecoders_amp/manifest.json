@@ -1,12 +1,14 @@
 {
   "domain": "cubecoders_amp",
   "name": "CubeCoders AMP",
+  "categories": ["media_entertainment.gaming"],
   "codeowners": ["@homelabber"],
   "config_flow": true,
+  "connectivity": ["network"],
   "documentation": "https://github.com/homelabber/amp-assistant",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/homelabber/amp-assistant/issues",
   "requirements": [],
-  "version": "1.1.0"
+  "version": "1.1.1"
 }

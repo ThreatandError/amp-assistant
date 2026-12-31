@@ -56,21 +56,37 @@ actions:
       entity_id: button.survival_restart
 ```
 
+<!-- ha-marketplace:exclude-start -->
 ## Install
 
 Requires Home Assistant 2026.8 or newer.
 
-### With HACS
+### With the Home Assistant Marketplace or HACS (recommended)
 
-1. In HACS, open the three-dot menu, choose **Custom repositories**, and add `https://github.com/homelabber/amp-assistant` with type **Integration**.
-2. Download **CubeCoders AMP** and restart Home Assistant.
+The Marketplace is built into Home Assistant 2026.11 and newer. On older versions, the same steps work in [HACS](https://www.hacs.xyz/).
+
+[![Open this repository in your Home Assistant.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=homelabber&repository=amp-assistant&category=integration)
+
+1. Select the button above. Or, in **Settings > Marketplace**, choose **Add from link** and enter `https://github.com/homelabber/amp-assistant` with type **Integration**. Connect a GitHub account if asked: Home Assistant needs it to install this repository and check it for updates.
+2. Install **CubeCoders AMP**. Restart Home Assistant if it asks you to.
+
+If you copied the files in by hand before, do this once to start getting updates. Your settings and entities stay.
 
 ### By hand
 
+Copies made by hand do not get updates.
+
 1. Copy the `custom_components/cubecoders_amp` folder into the `custom_components` folder next to your `configuration.yaml` (create it if needed).
 2. Restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
+
+## Updates
+
+New versions appear under **Settings > Updates**, with their release notes. Select **Update**, then restart Home Assistant when asked. Home Assistant looks for new versions when it starts and every 48 hours after that, so an update can take up to two days to appear.
 
 ## Set up
+
+[![Start setting up CubeCoders AMP.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=cubecoders_amp)
 
 1. In AMP, create a user for Home Assistant, **without two-factor authentication**. Give it only permission to view and log in to the instances you want to see. To control servers, it also needs permission to start, stop, restart and update the application and to send console input. Leave out what you do not want Home Assistant to do.
 2. In Home Assistant, go to **Settings > Devices & services > Add integration > CubeCoders AMP** and enter the address of the main AMP panel, for example `http://192.168.1.10:8080`.
@@ -98,6 +114,12 @@ actions:
 ## Tests
 
 On Linux: `pip install pytest-homeassistant-custom-component && pytest`
+
+## Releasing
+
+1. Raise `version` in `custom_components/cubecoders_amp/manifest.json`.
+2. Add a section with the same version to `CHANGELOG.md`.
+3. Push to `main`. When all checks pass, the release is published automatically and Home Assistant offers it as an update.
 
 ## License
 
